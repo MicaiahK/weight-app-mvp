@@ -193,12 +193,16 @@ function renderOnboarding(state) {
     </div>
   `;
 
-  const nextBtn = mountEl.querySelector("button.btn.primary[data-primary]");
-  const backBtn = mountEl.querySelector("button[data-secondary]");
+  // Event delegation so clicks always work after rerenders
+  mountEl.onclick = (e) => {
+    const primary = e.target?.closest?.("button.btn.primary[data-primary]");
+    const secondary = e.target?.closest?.("button[data-secondary]");
 
-  if (nextBtn) nextBtn.onclick = () => goNext(state, safeStep);
-  if (backBtn) backBtn.onclick = () => goBack(state, safeStep);
+    if (primary) goNext(state, safeStep);
+    if (secondary && !secondary.disabled) goBack(state, safeStep);
+  };
 }
+
 
 function renderStep1(state) {
   const p = state.profile;
