@@ -438,9 +438,13 @@ function goNext(state, step) {
     const elInches = $("#on_inches");
     const elWeight = $("#on_weight");
 
-    if (!elName || !elAge || !elFeet || !elInches || !elWeight) {
-      return alert("Profile fields not found. Please reload and try again.");
-    }
+if (!elName || !elAge || !elFeet || !elInches || !elWeight) {
+  const ids = ["on_name","on_age","on_feet","on_inches","on_weight"];
+  const present = ids.map(id => `${id}:${!!document.getElementById(id)}`).join("\n");
+  const stepDom = (document.querySelector("#viewMount h2")?.textContent || "").trim();
+  return alert("Profile fields not found.\n\nPresent?\n" + present + "\n\nCurrent heading:\n" + stepDom);
+}
+
 
     const name = elName.value.trim();
     const age = Number(elAge.value);
