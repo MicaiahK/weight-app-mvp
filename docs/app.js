@@ -1,8 +1,6 @@
-const nextBtn = mountEl.querySelector("button.btn.primary[data-primary], button.btn.primary");
-const backBtn = mountEl.querySelector("button[data-secondary], button.btn[data-secondary]");
-
-if (nextBtn) nextBtn.onclick = () => goNext(state, safeStep);
-if (backBtn) backBtn.onclick = () => goBack(state, safeStep);
+console.log("Weight App MVP: JS loaded");
+document.body.style.background = "#0b1220";
+const STORAGE_KEY = "weightAppMvp_v1";
 
 function defaultState() {
   return {
