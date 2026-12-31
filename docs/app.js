@@ -1,12 +1,3 @@
-window.onerror = function(msg, src, line, col, err) {
-  console.error("ERR:", msg, line, col);
-  document.body.innerHTML =
-    "<pre style='padding:16px;background:#111;color:#fff'>" +
-    (msg || "Unknown error") + " (line " + line + ")\n" +
-    (src || "") + ":" + (col || "") +
-    "</pre>";
-  return true;
-};
 const STORAGE_KEY = "weightAppMvp_v1";
 
 function defaultState() {
