@@ -17,7 +17,7 @@ function defaultState() {
     },
     program: {
       trainingStyle: null, // "bodybuilding" | "powerlifting" | "athletic"
-      daysPerWeek: null    // 3 | 4 | 5
+      daysPerWeek: null // 3 | 4 | 5
     },
     // placeholders for next phases
     data: {
@@ -79,6 +79,12 @@ function setHash(view) {
 
 // ----- header -----
 function renderHeader(state, view) {
+  const headerEl = document.getElementById("appHeader");
+  if (!headerEl) {
+    console.error("Missing #appHeader in DOM. Check docs/index.html being served.");
+    return;
+  }
+
   const name = state.profile?.name?.trim() ? state.profile.name.trim() : "Welcome";
   const age = state.profile?.age ?? "";
   const feet = state.profile?.height?.feet ?? "";
@@ -89,7 +95,6 @@ function renderHeader(state, view) {
   if (feet !== "" && inches !== "") heightStr = `${feet}' ${inches}"`;
   else if (feet !== "" || inches !== "") heightStr = `${feet ?? ""} ft ${inches ?? ""} in`;
 
-  // simple nav
   const nav = `
     <div class="nav">
       <button class="btn ${view === "home" ? "primary" : ""}" data-go="home">Home</button>
@@ -100,9 +105,8 @@ function renderHeader(state, view) {
     </div>
   `;
 
-  // If not onboarded, keep it minimal
   if (!state.onboarded) {
-    $("#appHeader").innerHTML = `
+    headerEl.innerHTML = `
       <div class="title">
         <div style="font-weight:900">${escapeHtml(name)}</div>
         <div class="meta">Complete onboarding to unlock your program.</div>
@@ -112,7 +116,7 @@ function renderHeader(state, view) {
       </div>
     `;
   } else {
-    $("#appHeader").innerHTML = `
+    headerEl.innerHTML = `
       <div class="title">
         <div style="font-weight:900">${escapeHtml(name)}</div>
         <div class="meta">
@@ -125,18 +129,22 @@ function renderHeader(state, view) {
     `;
   }
 
-  // bind nav
-  $("#appHeader").querySelectorAll("[data-go]").forEach(btn => {
+  headerEl.querySelectorAll("[data-go]").forEach(btn => {
     btn.onclick = () => setHash(btn.getAttribute("data-go"));
   });
 }
 
 // ----- views -----
 function renderOnboarding(state) {
+  const mountEl = document.getElementById("viewMount");
+  if (!mountEl) {
+    console.error("Missing #viewMount in DOM. Check docs/index.html being served.");
+    return;
+  }
+
   const step = Number(state.__onboardingStep ?? 1); // internal
   const safeStep = Math.min(4, Math.max(1, step));
 
-  // Steps: 1 profile, 2 goals, 3 program, 4 confirm
   const steps = [
     { n: 1, label: "Profile" },
     { n: 2, label: "Goals" },
@@ -144,7 +152,7 @@ function renderOnboarding(state) {
     { n: 4, label: "Done" }
   ];
 
-  $("#viewMount").innerHTML = `
+  mountEl.innerHTML = `
     <div class="card">
       <h1>Onboarding</h1>
       <div class="wizardDots">
@@ -160,8 +168,8 @@ function renderOnboarding(state) {
     </div>
   `;
 
-  const primary = $("#viewMount").querySelector("[data-primary]");
-  const secondary = $("#viewMount").querySelector("[data-secondary]");
+  const primary = mountEl.querySelector("[data-primary]");
+  const secondary = mountEl.querySelector("[data-secondary]");
   if (primary) primary.onclick = () => goNext(state, safeStep);
   if (secondary) secondary.onclick = () => goBack(state, safeStep);
 }
@@ -320,7 +328,6 @@ function goBack(state, step) {
 }
 
 function goNext(state, step) {
-  // validate and save per step
   if (step === 1) {
     const name = $("#on_name").value.trim();
     const age = Number($("#on_age").value);
@@ -355,18 +362,15 @@ function goNext(state, step) {
     const days = Number($("#on_days").value);
 
     if (!style) return alert("Please select a training style.");
-    if (![3,4,5].includes(days)) return alert("Please select days per week (3, 4, or 5).");
+    if (![3, 4, 5].includes(days)) return alert("Please select days per week (3, 4, or 5).");
 
     state.program.trainingStyle = style;
     state.program.daysPerWeek = days;
 
   } else if (step === 4) {
-    // mark onboarded
     state.onboarded = true;
     state.__onboardingStep = null;
 
-    // placeholders for future generation
-    // e.g., generate workouts schedule + diet template
     if (!state.data) state.data = defaultState().data;
 
     saveState(state);
@@ -381,7 +385,13 @@ function goNext(state, step) {
 }
 
 function renderHome(state) {
-  $("#viewMount").innerHTML = `
+  const mountEl = document.getElementById("viewMount");
+  if (!mountEl) {
+    console.error("Missing #viewMount in DOM. Check docs/index.html being served.");
+    return;
+  }
+
+  mountEl.innerHTML = `
     <div class="card">
       <h1>Home</h1>
       <div class="muted small">Choose what you want to do next.</div>
@@ -405,13 +415,19 @@ function renderHome(state) {
     </div>
   `;
 
-  $("#viewMount").querySelectorAll("[data-go2]").forEach(b => {
+  mountEl.querySelectorAll("[data-go2]").forEach(b => {
     b.onclick = () => setHash(b.getAttribute("data-go2"));
   });
 }
 
 function renderPlaceholder(title, subtitle) {
-  $("#viewMount").innerHTML = `
+  const mountEl = document.getElementById("viewMount");
+  if (!mountEl) {
+    console.error("Missing #viewMount in DOM. Check docs/index.html being served.");
+    return;
+  }
+
+  mountEl.innerHTML = `
     <div class="card">
       <h1>${escapeHtml(title)}</h1>
       <div class="muted">${escapeHtml(subtitle)}</div>
@@ -424,7 +440,13 @@ function renderPlaceholder(title, subtitle) {
 }
 
 function renderResetPage(state) {
-  $("#viewMount").innerHTML = `
+  const mountEl = document.getElementById("viewMount");
+  if (!mountEl) {
+    console.error("Missing #viewMount in DOM. Check docs/index.html being served.");
+    return;
+  }
+
+  mountEl.innerHTML = `
     <div class="card">
       <h1>Reset app</h1>
       <div class="muted">This will clear <b>all</b> data stored in this browser for this app.</div>
@@ -441,7 +463,6 @@ function renderResetPage(state) {
   $("#doReset").onclick = () => {
     if (!confirm("Are you sure you want to clear ALL app data on this device?")) return;
     localStorage.removeItem(STORAGE_KEY);
-    // reload to bootstrap fresh
     location.reload();
   };
 }
@@ -466,7 +487,6 @@ function render() {
   }
 
   if (current === "onboarding") {
-    // allow editing: set step 1 always
     state.__onboardingStep = 1;
     saveState(state);
     renderOnboarding(state);
@@ -478,6 +498,7 @@ function render() {
   if (current === "diet") return renderPlaceholder("Diet logs", "This will let you track macros + adherence predictions.");
   if (current === "pr") return renderPlaceholder("PR logs", "This will track classic lifts Epley 1RM + strict 3RM/5RM and accessory buckets.");
   if (current === "reset") return renderResetPage(state);
+
   renderHome(state);
 }
 
