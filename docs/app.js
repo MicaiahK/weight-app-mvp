@@ -1,381 +1,483 @@
-// ===== LocalStorage key =====
-const KEY = "appState_v1";
+const STORAGE_KEY = "weightAppMvp_v1";
 
-// ===== Default state =====
 function defaultState() {
   return {
-    settings: {
-      unit: "lbs",
-      targetRateLbsPerWeek: 1.0,  // positive number
-      toleranceLbs: 0.5,
-      // for bi-weekly changes:
-      toleranceLastChangedAt: null, // timestamp ms
-      toleranceChangeHistory: [] // { atMs, value, effectiveForWeekStartISO }
+    onboarded: false,
+    profile: {
+      name: "",
+      age: null,
+      height: { feet: null, inches: null },
+      weightLbs: null
     },
-    weights: [], // { atMs, weightLbs }
-    weeklyCheckins: {} // { [weekStartISO]: { finalized: bool, status, reasonCategoryIds, reasonText, computedAtMs } }
+    goals: {
+      targetLossLbsPerWeek: 1.0,
+      toleranceLbs: 0.5
+    },
+    program: {
+      trainingStyle: null, // "bodybuilding" | "powerlifting" | "athletic"
+      daysPerWeek: null    // 3 | 4 | 5
+    },
+    // placeholders for next phases
+    data: {
+      dietLogs: [],
+      prRecords: [],
+      workoutSessions: []
+    }
   };
 }
 
 function loadState() {
-  const raw = localStorage.getItem(KEY);
+  const raw = localStorage.getItem(STORAGE_KEY);
   if (!raw) {
     const s = defaultState();
-    localStorage.setItem(KEY, JSON.stringify(s));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
     return s;
   }
   try {
-    return { ...defaultState(), ...JSON.parse(raw) };
+    const parsed = JSON.parse(raw);
+    return { ...defaultState(), ...parsed };
   } catch {
     const s = defaultState();
-    localStorage.setItem(KEY, JSON.stringify(s));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
     return s;
   }
 }
 
 function saveState(state) {
-  localStorage.setItem(KEY, JSON.stringify(state));
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
 }
 
-// ===== Date helpers (device local timezone) =====
-function toLocalDateParts(d) {
-  return {
-    y: d.getFullYear(),
-    m: d.getMonth(),
-    day: d.getDate(),
-  };
+const $ = (id) => document.getElementById(id);
+
+function escapeHtml(str) {
+  return String(str)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
 }
 
-function getWeekStartMondayLocal(now) {
-  // week is Mon..Sun; Monday at 00:00 local
-  const d = new Date(now);
-  d.setHours(0,0,0,0);
-
-  // JS weekday: Sun=0, Mon=1, ... Sat=6
-  const weekday = d.getDay();
-  const diffToMonday = (weekday === 0) ? -6 : (1 - weekday);
-  d.setDate(d.getDate() + diffToMonday);
-  return d;
+// ----- routing -----
+function getViewFromHash() {
+  const h = (location.hash || "").replace("#", "").trim();
+  if (!h) return "home";
+  if (h === "onboarding") return "onboarding";
+  if (h === "home") return "home";
+  if (h === "diet") return "diet";
+  if (h === "pr") return "pr";
+  if (h === "workout") return "workout";
+  if (h === "reset") return "reset";
+  return "home";
 }
 
-function isoDateLocal(d) {
-  // returns YYYY-MM-DD based on local time
-  const y = d.getFullYear();
-  const m = String(d.getMonth()+1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+function setHash(view) {
+  location.hash = view === "home" ? "" : `#${view}`;
 }
 
-function addDaysLocal(date, days) {
-  const d = new Date(date);
-  d.setDate(d.getDate() + days);
-  return d;
-}
+// ----- header -----
+function renderHeader(state, view) {
+  const name = state.profile?.name?.trim() ? state.profile.name.trim() : "Welcome";
+  const age = state.profile?.age ?? "";
+  const feet = state.profile?.height?.feet ?? "";
+  const inches = state.profile?.height?.inches ?? "";
+  const weight = state.profile?.weightLbs ?? "";
 
-function getSunday8pmForWeekStart(weekStartMonday) {
-  // weekStartMonday + 6 days at 20:00 local
-  const sunday = addDaysLocal(weekStartMonday, 6);
-  sunday.setHours(20,0,0,0);
-  return sunday;
-}
+  let heightStr = "";
+  if (feet !== "" && inches !== "") heightStr = `${feet}' ${inches}"`;
+  else if (feet !== "" || inches !== "") heightStr = `${feet ?? ""} ft ${inches ?? ""} in`;
 
-function isFinalNow(now) {
-  const weekStart = getWeekStartMondayLocal(now);
-  const cutoff = getSunday8pmForWeekStart(weekStart);
-  return now >= cutoff;
-}
+  // simple nav
+  const nav = `
+    <div class="nav">
+      <button class="btn ${view === "home" ? "primary" : ""}" data-go="home">Home</button>
+      <button class="btn ${view === "workout" ? "primary" : ""}" data-go="workout">Start workout</button>
+      <button class="btn ${view === "diet" ? "primary" : ""}" data-go="diet">Diet logs</button>
+      <button class="btn ${view === "pr" ? "primary" : ""}" data-go="pr">PR logs</button>
+      <button class="btn danger ${view === "reset" ? "primary" : ""}" data-go="reset">Reset</button>
+    </div>
+  `;
 
-// ===== Math helpers =====
-function avg(arr) {
-  if (!arr.length) return null;
-  return arr.reduce((a,b)=>a+b,0) / arr.length;
-}
-
-function computeToleranceEffectiveForWeek(state, weekStartMonday) {
-  // Bi-weekly change rule + "apply next week"
-  // We store history as effectiveForWeekStartISO at the time of change.
-  const weekISO = isoDateLocal(weekStartMonday);
-
-  // Find the last tolerance record whose effective week <= this week
-  // Since we apply "next week", it will match exactly.
-  const hist = state.settings.toleranceChangeHistory || [];
-  const record = hist
-    .filter(x => x.effectiveForWeekStartISO === weekISO)
-    .slice(-1)[0];
-
-  return record ? record.value : state.settings.toleranceLbs;
-}
-
-// ===== Weekly computation =====
-function computeWeeklyCheckin(state, now = new Date()) {
-  const weekStartMonday = getWeekStartMondayLocal(now);
-  const weekStartISO = isoDateLocal(weekStartMonday);
-
-  const prevWeekStart = addDaysLocal(weekStartMonday, -7);
-  const prevWeekStartMs = prevWeekStart.getTime();
-  const weekStartMs = weekStartMonday.getTime();
-  const weekEndMs = addDaysLocal(weekStartMonday, 7).getTime();
-
-  const weightsThis = state.weights.filter(w => {
-    return w.atMs >= weekStartMs && w.atMs < weekEndMs;
-  }).map(w => w.weightLbs);
-
-  const weightsPrev = state.weights.filter(w => {
-    return w.atMs >= prevWeekStartMs && w.atMs < weekStartMs;
-  }).map(w => w.weightLbs);
-
-  const thisWeekAvg = avg(weightsThis);
-  const lastWeekAvg = avg(weightsPrev);
-
-  const toleranceUsed = computeToleranceEffectiveForWeek(state, weekStartMonday);
-
-  const targetRate = Number(state.settings.targetRateLbsPerWeek || 0);
-  const weeklyExpectedChange = -Math.abs(targetRate); // lbs/week loss
-  const expectedAvg = (lastWeekAvg == null) ? null : (lastWeekAvg + weeklyExpectedChange);
-
-  const finalCutoff = getSunday8pmForWeekStart(weekStartMonday);
-  const finalNow = now >= finalCutoff;
-  const evaluationPhase = finalNow ? "FINAL" : "PREVIEW";
-
-  let status = null;
-  if (thisWeekAvg == null || expectedAvg == null) {
-    status = "WEIGHT_MISSING";
+  // If not onboarded, keep it minimal
+  if (!state.onboarded) {
+    $("#appHeader").innerHTML = `
+      <div class="title">
+        <div style="font-weight:900">${escapeHtml(name)}</div>
+        <div class="meta">Complete onboarding to unlock your program.</div>
+      </div>
+      <div class="nav">
+        <button class="btn primary" data-go="onboarding">Onboarding</button>
+      </div>
+    `;
   } else {
-    const threshold = expectedAvg + toleranceUsed;
-    status = (thisWeekAvg <= threshold) ? "ON_TRACK" : "MISSED";
+    $("#appHeader").innerHTML = `
+      <div class="title">
+        <div style="font-weight:900">${escapeHtml(name)}</div>
+        <div class="meta">
+          ${age ? `Age: ${escapeHtml(age)}` : "Age: —"} •
+          ${heightStr ? `Height: ${escapeHtml(heightStr)}` : "Height: —"} •
+          ${weight ? `Weight: ${escapeHtml(weight)} lbs` : "Weight: —"}
+        </div>
+      </div>
+      ${nav}
+    `;
   }
 
-  return {
-    weekStartMonday,
-    weekStartISO,
-    evaluationPhase,
-    thisWeekAvg,
-    lastWeekAvg,
-    toleranceUsed,
-    expectedAvg,
-    status
-  };
+  // bind nav
+  $("#appHeader").querySelectorAll("[data-go]").forEach(btn => {
+    btn.onclick = () => setHash(btn.getAttribute("data-go"));
+  });
 }
 
-// ===== UI =====
-const el = (id) => document.getElementById(id);
+// ----- views -----
+function renderOnboarding(state) {
+  const step = Number(state.__onboardingStep ?? 1); // internal
+  const safeStep = Math.min(4, Math.max(1, step));
 
-function renderSummary(state) {
-  const now = new Date();
-  const c = computeWeeklyCheckin(state, now);
+  // Steps: 1 profile, 2 goals, 3 program, 4 confirm
+  const steps = [
+    { n: 1, label: "Profile" },
+    { n: 2, label: "Goals" },
+    { n: 3, label: "Program" },
+    { n: 4, label: "Done" }
+  ];
 
-  const saved = state.weeklyCheckins[c.weekStartISO] || null;
-  const alreadyFinalized = saved?.finalized === true;
+  $("#viewMount").innerHTML = `
+    <div class="card">
+      <h1>Onboarding</h1>
+      <div class="wizardDots">
+        ${steps.map(s => `<div class="dot ${s.n === safeStep ? "on" : ""}"></div>`).join("")}
+        <div class="muted small">Step ${safeStep} of 4</div>
+      </div>
 
-  const phaseLine = `Phase: ${c.evaluationPhase}${c.evaluationPhase === "FINAL" ? "" : " (preview only)"}`;
-  const statusColor = c.status === "ON_TRACK" ? "var(--accent)" : (c.status === "MISSED" ? "var(--danger)" : "var(--muted)");
+      ${safeStep === 1 ? renderStep1(state) : ""}
+      ${safeStep === 2 ? renderStep2(state) : ""}
+      ${safeStep === 3 ? renderStep3(state) : ""}
+      ${safeStep === 4 ? renderStep4(state) : ""}
 
-  el("checkinSummary").innerHTML = `
-    <div><b>Week:</b> ${c.weekStartISO} (Mon–Sun)</div>
-    <div><b>${phaseLine}</b></div>
-    <div style="margin-top:6px">
-      <div><b>Status:</b> <span style="color:${statusColor};font-weight:800">${c.status}</span></div>
-      <div class="muted small">This week avg: ${c.thisWeekAvg == null ? "—" : c.thisWeekAvg.toFixed(2)} lbs</div>
-      <div class="muted small">Last week avg: ${c.lastWeekAvg == null ? "—" : c.lastWeekAvg.toFixed(2)} lbs</div>
-      <div class="muted small">Expected avg: ${c.expectedAvg == null ? "—" : c.expectedAvg.toFixed(2)} lbs</div>
-      <div class="muted small">Tolerance used: ${c.toleranceUsed.toFixed(2)} lbs</div>
-      ${
-        alreadyFinalized
-          ? `<div class="muted small">Reason already submitted for this week.</div>`
-          : (c.evaluationPhase === "FINAL" && c.status === "MISSED")
-            ? `<div class="muted small">Open check-in to submit your reason.</div>`
-            : ``
-      }
+    </div>
+  `;
+
+  const primary = $("#viewMount").querySelector("[data-primary]");
+  const secondary = $("#viewMount").querySelector("[data-secondary]");
+  if (primary) primary.onclick = () => goNext(state, safeStep);
+  if (secondary) secondary.onclick = () => goBack(state, safeStep);
+}
+
+function renderStep1(state) {
+  const p = state.profile;
+  return `
+    <h2>Step 1: Your profile</h2>
+    <div class="row">
+      <label>
+        Name
+        <input id="on_name" value="${escapeHtml(p.name || "")}" placeholder="e.g., Alex" />
+      </label>
+      <label>
+        Age
+        <input id="on_age" type="number" min="1" step="1" value="${p.age ?? ""}" />
+      </label>
+    </div>
+
+    <div class="row">
+      <label>
+        Height (feet)
+        <input id="on_feet" type="number" min="0" step="1" value="${p.height.feet ?? ""}" />
+      </label>
+      <label>
+        Height (inches)
+        <input id="on_inches" type="number" min="0" max="11" step="1" value="${p.height.inches ?? ""}" />
+      </label>
+      <label>
+        Body weight (lbs)
+        <input id="on_weight" type="number" min="0.1" step="0.1" value="${p.weightLbs ?? ""}" />
+      </label>
+    </div>
+
+    <div class="note">
+      We’ll use this info for your program header and weekly tracking.
+    </div>
+
+    <hr class="sep" />
+    <div class="flexBetween">
+      <button class="btn" data-secondary disabled style="opacity:.5">Back</button>
+      <button class="btn primary" data-primary>Next</button>
     </div>
   `;
 }
 
-function initSettingsUI(state) {
-  el("targetRate").value = state.settings.targetRateLbsPerWeek;
-  el("tolerance").value = state.settings.toleranceLbs;
+function renderStep2(state) {
+  const g = state.goals;
+  return `
+    <h2>Step 2: Your goals</h2>
+
+    <div class="row">
+      <label>
+        Weekly weight loss goal (lbs/week)
+        <input id="on_targetLoss" type="number" min="0" step="0.1" value="${g.targetLossLbsPerWeek ?? 1.0}" />
+      </label>
+      <label>
+        Weekly tolerance (lbs)
+        <input id="on_tolerance" type="number" min="0" step="0.1" value="${g.toleranceLbs ?? 0.5}" />
+      </label>
+    </div>
+
+    <div class="muted small">
+      Target rate is how much you aim to lose each week. Tolerance is the “buffer” around your expected average.
+    </div>
+
+    <hr class="sep" />
+    <div class="flexBetween">
+      <button class="btn" data-secondary>Back</button>
+      <button class="btn primary" data-primary>Next</button>
+    </div>
+  `;
 }
 
-function setMsg(msg, isError=false) {
-  const m = el("saveMsg");
-  m.textContent = msg;
-  m.style.color = isError ? "var(--danger)" : "var(--muted)";
+function renderStep3(state) {
+  const prog = state.program;
+  return `
+    <h2>Step 3: Your program</h2>
+
+    <div class="row">
+      <label>
+        Training style
+        <select id="on_style">
+          <option value="" ${!prog.trainingStyle ? "selected" : ""}>Select…</option>
+          <option value="bodybuilding" ${prog.trainingStyle === "bodybuilding" ? "selected" : ""}>Bodybuilding</option>
+          <option value="powerlifting" ${prog.trainingStyle === "powerlifting" ? "selected" : ""}>Powerlifting</option>
+          <option value="athletic" ${prog.trainingStyle === "athletic" ? "selected" : ""}>Athletic</option>
+        </select>
+      </label>
+      <label>
+        Days per week
+        <select id="on_days">
+          <option value="" ${!prog.daysPerWeek ? "selected" : ""}>Select…</option>
+          <option value="3" ${prog.daysPerWeek === 3 ? "selected" : ""}>3</option>
+          <option value="4" ${prog.daysPerWeek === 4 ? "selected" : ""}>4</option>
+          <option value="5" ${prog.daysPerWeek === 5 ? "selected" : ""}>5</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="muted small">
+      After you finish onboarding, we’ll generate your training schedule (rolling Mon–Sun cycle).
+    </div>
+
+    <hr class="sep" />
+    <div class="flexBetween">
+      <button class="btn" data-secondary>Back</button>
+      <button class="btn primary" data-primary>Next</button>
+    </div>
+  `;
 }
 
-function formatDateTimeLocal(d) {
-  // datetime-local expects "YYYY-MM-DDTHH:mm"
-  const pad = (n) => String(n).padStart(2,"0");
-  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+function renderStep4(state) {
+  const p = state.profile;
+  const g = state.goals;
+  const prog = state.program;
+
+  const heightStr = `${p.height.feet}' ${p.height.inches}"`;
+
+  return `
+    <h2>Step 4: Confirm</h2>
+    <div class="muted">Review your setup:</div>
+
+    <div class="row">
+      <div class="card" style="flex:1">
+        <div><b>Name:</b> ${escapeHtml(p.name)}</div>
+        <div><b>Age:</b> ${escapeHtml(p.age)}</div>
+        <div><b>Height:</b> ${escapeHtml(heightStr)}</div>
+        <div><b>Current weight:</b> ${escapeHtml(p.weightLbs)} lbs</div>
+      </div>
+      <div class="card" style="flex:1">
+        <div><b>Target loss:</b> ${escapeHtml(g.targetLossLbsPerWeek)} lbs/week</div>
+        <div><b>Tolerance:</b> ${escapeHtml(g.toleranceLbs)} lbs</div>
+        <div><b>Training:</b> ${escapeHtml(prog.trainingStyle)}</div>
+        <div><b>Days/week:</b> ${escapeHtml(prog.daysPerWeek)}</div>
+      </div>
+    </div>
+
+    <div class="note">
+      Next, we’ll generate your workouts and diet plan (MVP foundation).
+    </div>
+
+    <hr class="sep" />
+    <div class="flexBetween">
+      <button class="btn" data-secondary>Back</button>
+      <button class="btn primary" data-primary>Finish & go to Home</button>
+    </div>
+  `;
 }
 
-function initWeightTime() {
-  const now = new Date();
-  el("weightAt").value = formatDateTimeLocal(now);
-}
-
-function saveSettings(state) {
-  const newTarget = Number(el("targetRate").value);
-  const newTol = Number(el("tolerance").value);
-
-  // enforce bi-weekly tolerance change rule (apply next week)
-  const now = Date.now();
-  const lastChangedAt = state.settings.toleranceLastChangedAt; // ms or null
-
-  // check if tolerance changed
-  const oldTol = Number(state.settings.toleranceLbs);
-
-  state.settings.targetRateLbsPerWeek = newTarget;
-
-  if (!Number.isFinite(newTol) || newTol < 0) {
-    setMsg("Tolerance must be >= 0", true);
-    return;
-  }
-
-  if (Math.abs(newTol - oldTol) > 1e-9) {
-    if (lastChangedAt && (now < lastChangedAt + 14*24*60*60*1000)) {
-      setMsg("Tolerance can only be changed once every 2 weeks.", true);
-      return;
-    }
-    // apply next week
-    const nowDate = new Date();
-    const weekStart = getWeekStartMondayLocal(nowDate);
-    const nextWeekStart = addDaysLocal(weekStart, 7);
-
-    state.settings.toleranceLbs = oldTol; // keep old until effective next week
-    state.settings.toleranceLastChangedAt = now;
-    state.settings.toleranceChangeHistory = state.settings.toleranceChangeHistory || [];
-    state.settings.toleranceChangeHistory.push({
-      atMs: now,
-      value: newTol,
-      effectiveForWeekStartISO: isoDateLocal(nextWeekStart)
-    });
-  }
-
+function goBack(state, step) {
+  const next = Math.max(1, step - 1);
+  state.__onboardingStep = next;
   saveState(state);
-  setMsg("Saved.", false);
+  render();
 }
 
-const REASONS = [
-  { id: "MISS_WORKOUTS", label: "Missed workouts" },
-  { id: "NUTRITION_OFF_TRACK", label: "Nutrition off" },
-  { id: "POOR_SLEEP", label: "Poor sleep" },
-  { id: "INCONSISTENT_TRACKING", label: "Inconsistent tracking" },
-  { id: "HIGH_STRESS", label: "High stress" },
-  { id: "TRAVEL_DISRUPTED", label: "Travel disrupted" },
-  { id: "FATIGUE_LOW_ENERGY", label: "Low energy / fatigue" },
-  { id: "OTHER", label: "Other" }
-];
+function goNext(state, step) {
+  // validate and save per step
+  if (step === 1) {
+    const name = $("#on_name").value.trim();
+    const age = Number($("#on_age").value);
+    const feet = Number($("#on_feet").value);
+    const inches = Number($("#on_inches").value);
+    const weight = Number($("#on_weight").value);
 
-let selectedReasonId = null;
+    if (!name) return alert("Please enter your name.");
+    if (!Number.isFinite(age) || age < 1) return alert("Please enter a valid age.");
+    if (!Number.isFinite(feet) || feet < 0) return alert("Please enter valid height (feet).");
+    if (!Number.isFinite(inches) || inches < 0 || inches > 11) return alert("Please enter valid height (inches 0-11).");
+    if (!Number.isFinite(weight) || weight <= 0) return alert("Please enter a valid body weight in lbs.");
 
-function openReasonModal(state) {
-  const c = computeWeeklyCheckin(state, new Date());
-  if (c.evaluationPhase !== "FINAL" || c.status !== "MISSED") return;
+    state.profile.name = name;
+    state.profile.age = age;
+    state.profile.height.feet = feet;
+    state.profile.height.inches = inches;
+    state.profile.weightLbs = weight;
 
-  const saved = state.weeklyCheckins[c.weekStartISO];
-  if (saved?.finalized) {
-    el("modalMsg").textContent = "Reason already submitted for this week.";
-    el("modalMsg").style.color = "var(--muted)";
-    el("reasonModal").hidden = true;
-    el("modalOverlay").hidden = true;
-    return;
-  }
+  } else if (step === 2) {
+    const target = Number($("#on_targetLoss").value);
+    const tol = Number($("#on_tolerance").value);
 
-  selectedReasonId = null;
-  el("otherReason").value = "";
-  el("modalMsg").textContent = "";
+    if (!Number.isFinite(target) || target < 0) return alert("Weekly loss goal must be >= 0.");
+    if (!Number.isFinite(tol) || tol < 0) return alert("Tolerance must be >= 0.");
 
-  const chipRow = el("chipRow");
-  chipRow.innerHTML = "";
+    state.goals.targetLossLbsPerWeek = target;
+    state.goals.toleranceLbs = tol;
 
-  REASONS.forEach(r => {
-    const div = document.createElement("div");
-    div.className = "chip";
-    div.textContent = r.label;
-    div.onclick = () => {
-      selectedReasonId = r.id;
-      [...chipRow.children].forEach(ch => ch.classList.remove("selected"));
-      div.classList.add("selected");
-    };
-    chipRow.appendChild(div);
-  });
+  } else if (step === 3) {
+    const style = $("#on_style").value;
+    const days = Number($("#on_days").value);
 
-  el("modalOverlay").hidden = false;
-  el("reasonModal").hidden = false;
-}
+    if (!style) return alert("Please select a training style.");
+    if (![3,4,5].includes(days)) return alert("Please select days per week (3, 4, or 5).");
 
-function closeModal() {
-  el("modalOverlay").hidden = true;
-  el("reasonModal").hidden = true;
-}
+    state.program.trainingStyle = style;
+    state.program.daysPerWeek = days;
 
-function submitReason(state) {
-  const c = computeWeeklyCheckin(state, new Date());
-  if (c.evaluationPhase !== "FINAL" || c.status !== "MISSED") return;
+  } else if (step === 4) {
+    // mark onboarded
+    state.onboarded = true;
+    state.__onboardingStep = null;
 
-  if (!selectedReasonId) {
-    el("modalMsg").textContent = "Select a reason.";
-    el("modalMsg").style.color = "var(--danger)";
-    return;
-  }
+    // placeholders for future generation
+    // e.g., generate workouts schedule + diet template
+    if (!state.data) state.data = defaultState().data;
 
-  const otherText = el("otherReason").value.trim();
-  const reasonText = (selectedReasonId === "OTHER") ? otherText : (otherText ? otherText : "");
-
-  state.weeklyCheckins[c.weekStartISO] = {
-    finalized: true,
-    status: c.status,
-    reasonCategoryIds: [selectedReasonId],
-    reasonText: reasonText || null,
-    computedAtMs: Date.now()
-  };
-
-  saveState(state);
-  closeModal();
-  renderSummary(state);
-}
-
-function main() {
-  const state = loadState();
-  initSettingsUI(state);
-  initWeightTime();
-  renderSummary(state);
-
-  el("saveSettings").onclick = () => {
-    saveSettings(state);
-    renderSummary(state);
-  };
-
-  el("addWeight").onclick = () => {
-    const w = Number(el("weightValue").value);
-    const atStr = el("weightAt").value;
-    if (!Number.isFinite(w)) return alert("Enter a valid weight.");
-    if (!atStr) return alert("Enter logged time.");
-
-    const at = new Date(atStr);
-    const atMs = at.getTime();
-    if (!Number.isFinite(atMs)) return alert("Invalid time.");
-
-    state.weights.push({ atMs, weightLbs: w });
     saveState(state);
+    setHash("home");
+    render();
+    return;
+  }
 
-    // keep UI tidy
-    el("weightValue").value = "";
-    renderSummary(state);
-  };
+  state.__onboardingStep = step + 1;
+  saveState(state);
+  render();
+}
 
-  el("openCheckin").onclick = () => {
-    const s2 = loadState(); // refresh in case
-    renderSummary(s2);
-    openReasonModal(s2);
-  };
+function renderHome(state) {
+  $("#viewMount").innerHTML = `
+    <div class="card">
+      <h1>Home</h1>
+      <div class="muted small">Choose what you want to do next.</div>
 
-  el("closeModal").onclick = () => closeModal();
-  el("modalOverlay").onclick = () => closeModal();
+      <hr class="sep"/>
 
-  el("submitReason").onclick = () => {
-    const s2 = loadState();
-    submitReason(s2);
+      <div class="row">
+        <button class="btn primary" style="flex:1; min-width:220px" data-go2="workout">Start a workout</button>
+        <button class="btn" style="flex:1; min-width:220px" data-go2="diet">Diet logs</button>
+      </div>
+
+      <div class="row">
+        <button class="btn" style="flex:1; min-width:220px" data-go2="pr">PR logs</button>
+        <button class="btn" style="flex:1; min-width:220px" data-go2="onboarding">Edit onboarding</button>
+      </div>
+
+      <div class="note" style="margin-top:12px">
+        This MVP currently focuses on onboarding + app structure.
+        Workout/diet/PR screens will be filled in next.
+      </div>
+    </div>
+  `;
+
+  $("#viewMount").querySelectorAll("[data-go2]").forEach(b => {
+    b.onclick = () => setHash(b.getAttribute("data-go2"));
+  });
+}
+
+function renderPlaceholder(title, subtitle) {
+  $("#viewMount").innerHTML = `
+    <div class="card">
+      <h1>${escapeHtml(title)}</h1>
+      <div class="muted">${escapeHtml(subtitle)}</div>
+      <hr class="sep"/>
+      <div class="note">
+        Screen placeholder. Next we’ll implement the real logic (workouts, diet logs, PR tracking) using your saved onboarding data.
+      </div>
+    </div>
+  `;
+}
+
+function renderResetPage(state) {
+  $("#viewMount").innerHTML = `
+    <div class="card">
+      <h1>Reset app</h1>
+      <div class="muted">This will clear <b>all</b> data stored in this browser for this app.</div>
+      <hr class="sep"/>
+      <div class="note">
+        To confirm, click “Clear all data”.
+      </div>
+      <div style="margin-top:12px">
+        <button id="doReset" class="btn danger">Clear all data</button>
+      </div>
+    </div>
+  `;
+
+  $("#doReset").onclick = () => {
+    if (!confirm("Are you sure you want to clear ALL app data on this device?")) return;
+    localStorage.removeItem(STORAGE_KEY);
+    // reload to bootstrap fresh
+    location.reload();
   };
 }
 
-main();
+// ----- main render -----
+function render() {
+  const state = loadState();
+
+  const view = getViewFromHash();
+  // if not onboarded, force onboarding unless currently on reset
+  if (!state.onboarded && view !== "onboarding" && view !== "reset") {
+    setHash("onboarding");
+  }
+
+  const current = getViewFromHash();
+  renderHeader(state, current);
+
+  if (!state.onboarded && current !== "reset") {
+    if (!state.__onboardingStep) state.__onboardingStep = 1;
+    renderOnboarding(state);
+    return;
+  }
+
+  if (current === "onboarding") {
+    // allow editing: set step 1 always
+    state.__onboardingStep = 1;
+    saveState(state);
+    renderOnboarding(state);
+    return;
+  }
+
+  if (current === "home") return renderHome(state);
+  if (current === "workout") return renderPlaceholder("Start a workout", "This will list your generated training day for the current schedule.");
+  if (current === "diet") return renderPlaceholder("Diet logs", "This will let you track macros + adherence predictions.");
+  if (current === "pr") return renderPlaceholder("PR logs", "This will track classic lifts Epley 1RM + strict 3RM/5RM and accessory buckets.");
+  if (current === "reset") return renderResetPage(state);
+  renderHome(state);
+}
+
+window.addEventListener("hashchange", () => render());
+render();
