@@ -436,25 +436,11 @@ function goBack(state, step) {
 function goNext(state, step) {
   // Step 1: profile
   if (step === 1) {
-    const elName = $("#on_name");
-    const elAge = $("#on_age");
-    const elFeet = $("#on_feet");
-    const elInches = $("#on_inches");
-    const elWeight = $("#on_weight");
-
-if (!elName || !elAge || !elFeet || !elInches || !elWeight) {
-  const ids = ["on_name","on_age","on_feet","on_inches","on_weight"];
-  const present = ids.map(id => `${id}:${!!document.getElementById(id)}`).join("\n");
-  const stepDom = (document.querySelector("#viewMount h2")?.textContent || "").trim();
-  return alert("Profile fields not found.\n\nPresent?\n" + present + "\n\nCurrent heading:\n" + stepDom);
-}
-
-
-    const name = elName.value.trim();
-    const age = Number(elAge.value);
-    const feet = Number(elFeet.value);
-    const inches = Number(elInches.value);
-    const weight = Number(elWeight.value);
+    const name = $("#on_name")?.value?.trim();
+    const age = Number($("#on_age")?.value);
+    const feet = Number($("#on_feet")?.value);
+    const inches = Number($("#on_inches")?.value);
+    const weight = Number($("#on_weight")?.value);
 
     if (!name) return alert("Please enter your name.");
     if (!Number.isFinite(age) || age < 1) return alert("Please enter a valid age.");
@@ -476,15 +462,8 @@ if (!elName || !elAge || !elFeet || !elInches || !elWeight) {
 
   // Step 2: goals
   if (step === 2) {
-    const elTarget = $("#on_targetLoss");
-    const elTol = $("#on_tolerance");
-
-    if (!elTarget || !elTol) {
-      return alert("Goal fields not found. Please go back to Step 2.");
-    }
-
-    const target = Number(elTarget.value);
-    const tol = Number(elTol.value);
+    const target = Number($("#on_targetLoss")?.value);
+    const tol = Number($("#on_tolerance")?.value);
 
     if (!Number.isFinite(target) || target < 0) return alert("Weekly loss goal must be >= 0.");
     if (!Number.isFinite(tol) || tol < 0) return alert("Tolerance must be >= 0.");
@@ -500,15 +479,8 @@ if (!elName || !elAge || !elFeet || !elInches || !elWeight) {
 
   // Step 3: program
   if (step === 3) {
-    const elStyle = $("#on_style");
-    const elDays = $("#on_days");
-
-    if (!elStyle || !elDays) {
-      return alert("Program fields not found. Please go back to Step 3.");
-    }
-
-    const style = elStyle.value;
-    const days = Number(elDays.value);
+    const style = $("#on_style")?.value;
+    const days = Number($("#on_days")?.value);
 
     if (!style) return alert("Please select a training style.");
     if (![3, 4, 5].includes(days)) return alert("Please select days per week (3, 4, or 5).");
@@ -535,6 +507,7 @@ if (!elName || !elAge || !elFeet || !elInches || !elWeight) {
     return;
   }
 }
+
 
 // ----- main render -----
 function render() {
