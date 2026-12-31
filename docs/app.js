@@ -42,8 +42,8 @@ function defaultState() {
       toleranceLbs: 0.5
     },
     program: {
-      trainingStyle: null, // "bodybuilding" | "powerlifting" | "athletic"
-      daysPerWeek: null // 3 | 4 | 5
+      trainingStyle: null,
+      daysPerWeek: null
     },
     data: {
       dietLogs: [],
@@ -192,14 +192,12 @@ function renderOnboarding(state) {
     </div>
   `;
 
-  // Directly bind the buttons that exist in *this* render.
   const nextBtn = mountEl.querySelector('button.btn.primary[data-primary]');
   const backBtn = mountEl.querySelector('button[data-secondary]');
 
   if (nextBtn) nextBtn.onclick = () => goNext(state, safeStep);
   if (backBtn && !backBtn.disabled) backBtn.onclick = () => goBack(state, safeStep);
 }
-
 
 function renderStep1(state) {
   const p = state.profile;
@@ -422,12 +420,12 @@ function renderResetPage(state) {
   }
 }
 
-// ----- onboarding progression (fixed) -----
+// ----- onboarding progression (adjusted to avoid re-render races) -----
 function goBack(state, step) {
   const next = Math.max(1, step - 1);
   state.__onboardingStep = next;
   saveState(state);
-  render();
+  queueMicrotask(render);
 }
 
 function goNext(state, step) {
@@ -452,7 +450,7 @@ function goNext(state, step) {
 
     state.__onboardingStep = 2;
     saveState(state);
-    render();
+    queueMicrotask(render);
     return;
   }
 
@@ -468,7 +466,7 @@ function goNext(state, step) {
 
     state.__onboardingStep = 3;
     saveState(state);
-    render();
+    queueMicrotask(render);
     return;
   }
 
@@ -484,7 +482,7 @@ function goNext(state, step) {
 
     state.__onboardingStep = 4;
     saveState(state);
-    render();
+    queueMicrotask(render);
     return;
   }
 
@@ -496,17 +494,16 @@ function goNext(state, step) {
 
     saveState(state);
     setHash("home");
-    render();
+    queueMicrotask(render);
     return;
   }
 }
 
-// ----- main render (key fix here) -----
+// ----- main render -----
 function render() {
   const state = loadState();
   const view = getViewFromHash();
 
-  // Force onboarding if not onboarded
   if (!state.onboarded && view !== "onboarding" && view !== "reset") {
     setHash("onboarding");
     return;
@@ -517,16 +514,13 @@ function render() {
   if (!state.onboarded) {
     if (view === "reset") return renderResetPage(state);
 
-    // Initialize step if missing, but DO NOT reset it to 1 every time
     if (typeof state.__onboardingStep !== "number") state.__onboardingStep = 1;
     saveState(state);
     renderOnboarding(state);
     return;
   }
 
-  // Onboarded views
   if (view === "onboarding") {
-    // When editing, keep current step if present; otherwise start at 1
     if (typeof state.__onboardingStep !== "number") state.__onboardingStep = 1;
     saveState(state);
     renderOnboarding(state);
