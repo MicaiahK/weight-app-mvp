@@ -192,15 +192,14 @@ function renderOnboarding(state) {
     </div>
   `;
 
-  // Event delegation so clicks always work after rerenders
-  mountEl.onclick = (e) => {
-    const primary = e.target?.closest?.("button.btn.primary[data-primary]");
-    const secondary = e.target?.closest?.("button[data-secondary]");
+  // Directly bind the buttons that exist in *this* render.
+  const nextBtn = mountEl.querySelector('button.btn.primary[data-primary]');
+  const backBtn = mountEl.querySelector('button[data-secondary]');
 
-    if (primary) goNext(state, safeStep);
-    if (secondary && !secondary.disabled) goBack(state, safeStep);
-  };
+  if (nextBtn) nextBtn.onclick = () => goNext(state, safeStep);
+  if (backBtn && !backBtn.disabled) backBtn.onclick = () => goBack(state, safeStep);
 }
+
 
 function renderStep1(state) {
   const p = state.profile;
