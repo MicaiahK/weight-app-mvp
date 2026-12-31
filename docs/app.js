@@ -106,7 +106,6 @@ function setHash(view) {
 function renderHeader(state, view) {
   const headerEl = document.getElementById("appHeader");
   if (!headerEl) {
-    // Don’t hard-crash; show the error in console and stop header rendering.
     console.error("Missing #appHeader in DOM.");
     return;
   }
@@ -202,7 +201,6 @@ function renderOnboarding(state) {
     if (secondary && !secondary.disabled) goBack(state, safeStep);
   };
 }
-
 
 function renderStep1(state) {
   const p = state.profile;
@@ -425,7 +423,7 @@ function renderResetPage(state) {
   }
 }
 
-// ----- onboarding progression (debugged) -----
+// ----- onboarding progression (fixed) -----
 function goBack(state, step) {
   const next = Math.max(1, step - 1);
   state.__onboardingStep = next;
@@ -434,7 +432,6 @@ function goBack(state, step) {
 }
 
 function goNext(state, step) {
-  // Step 1: profile
   if (step === 1) {
     const name = $("#on_name")?.value?.trim();
     const age = Number($("#on_age")?.value);
@@ -460,7 +457,6 @@ function goNext(state, step) {
     return;
   }
 
-  // Step 2: goals
   if (step === 2) {
     const target = Number($("#on_targetLoss")?.value);
     const tol = Number($("#on_tolerance")?.value);
@@ -477,7 +473,6 @@ function goNext(state, step) {
     return;
   }
 
-  // Step 3: program
   if (step === 3) {
     const style = $("#on_style")?.value;
     const days = Number($("#on_days")?.value);
@@ -494,7 +489,6 @@ function goNext(state, step) {
     return;
   }
 
-  // Step 4: finish
   if (step === 4) {
     state.onboarded = true;
     state.__onboardingStep = null;
@@ -508,8 +502,7 @@ function goNext(state, step) {
   }
 }
 
-
-// ----- main render -----
+// ----- main render (key fix here) -----
 function render() {
   const state = loadState();
   const view = getViewFromHash();
@@ -520,29 +513,32 @@ function render() {
     return;
   }
 
-  renderHeader(state, getViewFromHash());
+  renderHeader(state, view);
 
-  const current = getViewFromHash();
+  if (!state.onboarded) {
+    if (view === "reset") return renderResetPage(state);
 
-  if (!state.onboarded && current !== "reset") {
-    if (!state.__onboardingStep) state.__onboardingStep = 1;
+    // Initialize step if missing, but DO NOT reset it to 1 every time
+    if (typeof state.__onboardingStep !== "number") state.__onboardingStep = 1;
     saveState(state);
     renderOnboarding(state);
     return;
   }
 
-  if (current === "onboarding") {
-    state.__onboardingStep = 1; // allow editing from start for MVP
+  // Onboarded views
+  if (view === "onboarding") {
+    // When editing, keep current step if present; otherwise start at 1
+    if (typeof state.__onboardingStep !== "number") state.__onboardingStep = 1;
     saveState(state);
     renderOnboarding(state);
     return;
   }
 
-  if (current === "home") return renderHome(state);
-  if (current === "workout") return renderPlaceholder("Start a workout", "This will list your generated training day for the current schedule.");
-  if (current === "diet") return renderPlaceholder("Diet logs", "This will let you track macros + adherence predictions.");
-  if (current === "pr") return renderPlaceholder("PR logs", "This will track classic lifts Epley 1RM + strict 3RM/5RM and accessory buckets.");
-  if (current === "reset") return renderResetPage(state);
+  if (view === "home") return renderHome(state);
+  if (view === "workout") return renderPlaceholder("Start a workout", "This will list your generated training day for the current schedule.");
+  if (view === "diet") return renderPlaceholder("Diet logs", "This will let you track macros + adherence predictions.");
+  if (view === "pr") return renderPlaceholder("PR logs", "This will track classic lifts Epley 1RM + strict 3RM/5RM and accessory buckets.");
+  if (view === "reset") return renderResetPage(state);
 
   renderHome(state);
 }
