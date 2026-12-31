@@ -1,4 +1,17 @@
-console.log("Weight App MVP: JS loaded");
+console.log("Weight App MVP: JS loaded");function showFatal(err) {
+  const el = document.getElementById("viewMount") || document.body;
+  el.innerHTML = `
+    <div style="padding:16px;border:1px solid rgba(255,255,255,0.2);background:rgba(0,0,0,0.6);color:#fff">
+      <b>App crashed</b>
+      <pre style="white-space:pre-wrap; margin-top:10px; color:#ff8080;">${String(err && err.message ? err.message : err)}</pre>
+    </div>
+  `;
+}
+
+window.addEventListener("error", (e) => {
+  showFatal(e.error || e.message);
+});
+
 document.body.style.background = "#0b1220";
 const STORAGE_KEY = "weightAppMvp_v1";
 
