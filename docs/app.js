@@ -1,3 +1,5 @@
+console.log("Weight App MVP: JS loaded");
+document.body.style.background = "#0b1220";
 const STORAGE_KEY = "weightAppMvp_v1";
 
 function defaultState() {
