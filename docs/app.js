@@ -1,19 +1,32 @@
-console.log("Weight App MVP: JS loaded");function showFatal(err) {
-  const el = document.getElementById("viewMount") || document.body;
-  el.innerHTML = `
-    <div style="padding:16px;border:1px solid rgba(255,255,255,0.2);background:rgba(0,0,0,0.6);color:#fff">
+console.log("Weight App MVP: JS loaded");
+document.body.style.background = "#0b1220";
+
+const STORAGE_KEY = "weightAppMvp_v1";
+
+function showFatal(err) {
+  const mountEl = document.getElementById("viewMount") || document.body;
+  const msg = err && err.message ? err.message : String(err);
+  mountEl.innerHTML = `
+    <div style="
+      padding:16px;
+      border:1px solid rgba(255,255,255,0.2);
+      background:rgba(0,0,0,0.65);
+      color:#fff;
+      border-radius:14px;
+      margin:16px 0;
+    ">
       <b>App crashed</b>
-      <pre style="white-space:pre-wrap; margin-top:10px; color:#ff8080;">${String(err && err.message ? err.message : err)}</pre>
+      <div style="margin-top:8px; white-space:pre-wrap; color:#ff8080;">${escapeHtml(msg)}</div>
+      <div style="margin-top:10px; color:#d7eaff; font-size:12px;">
+        Please reload after making changes.
+      </div>
     </div>
   `;
 }
 
 window.addEventListener("error", (e) => {
-  showFatal(e.error || e.message);
+  try { showFatal(e.error || e.message); } catch {}
 });
-
-document.body.style.background = "#0b1220";
-const STORAGE_KEY = "weightAppMvp_v1";
 
 function defaultState() {
   return {
@@ -32,7 +45,6 @@ function defaultState() {
       trainingStyle: null, // "bodybuilding" | "powerlifting" | "athletic"
       daysPerWeek: null // 3 | 4 | 5
     },
-    // placeholders for next phases
     data: {
       dietLogs: [],
       prRecords: [],
@@ -94,7 +106,8 @@ function setHash(view) {
 function renderHeader(state, view) {
   const headerEl = document.getElementById("appHeader");
   if (!headerEl) {
-    console.error("Missing #appHeader in DOM. Check docs/index.html being served.");
+    // Don’t hard-crash; show the error in console and stop header rendering.
+    console.error("Missing #appHeader in DOM.");
     return;
   }
 
@@ -151,11 +164,11 @@ function renderHeader(state, view) {
 function renderOnboarding(state) {
   const mountEl = document.getElementById("viewMount");
   if (!mountEl) {
-    console.error("Missing #viewMount in DOM. Check docs/index.html being served.");
+    console.error("Missing #viewMount in DOM.");
     return;
   }
 
-  const step = Number(state.__onboardingStep ?? 1); // internal
+  const step = Number(state.__onboardingStep ?? 1);
   const safeStep = Math.min(4, Math.max(1, step));
 
   const steps = [
@@ -177,14 +190,14 @@ function renderOnboarding(state) {
       ${safeStep === 2 ? renderStep2(state) : ""}
       ${safeStep === 3 ? renderStep3(state) : ""}
       ${safeStep === 4 ? renderStep4(state) : ""}
-
     </div>
   `;
 
-  const primary = mountEl.querySelector("[data-primary]");
-  const secondary = mountEl.querySelector("[data-secondary]");
-  if (primary) primary.onclick = () => goNext(state, safeStep);
-  if (secondary) secondary.onclick = () => goBack(state, safeStep);
+  const nextBtn = mountEl.querySelector("button.btn.primary[data-primary]");
+  const backBtn = mountEl.querySelector("button[data-secondary]");
+
+  if (nextBtn) nextBtn.onclick = () => goNext(state, safeStep);
+  if (backBtn) backBtn.onclick = () => goBack(state, safeStep);
 }
 
 function renderStep1(state) {
@@ -333,76 +346,9 @@ function renderStep4(state) {
   `;
 }
 
-function goBack(state, step) {
-  const next = Math.max(1, step - 1);
-  state.__onboardingStep = next;
-  saveState(state);
-  render();
-}
-
-function goNext(state, step) {
-  if (step === 1) {
-    const name = $("#on_name").value.trim();
-    const age = Number($("#on_age").value);
-    const feet = Number($("#on_feet").value);
-    const inches = Number($("#on_inches").value);
-    const weight = Number($("#on_weight").value);
-
-    if (!name) return alert("Please enter your name.");
-    if (!Number.isFinite(age) || age < 1) return alert("Please enter a valid age.");
-    if (!Number.isFinite(feet) || feet < 0) return alert("Please enter valid height (feet).");
-    if (!Number.isFinite(inches) || inches < 0 || inches > 11) return alert("Please enter valid height (inches 0-11).");
-    if (!Number.isFinite(weight) || weight <= 0) return alert("Please enter a valid body weight in lbs.");
-
-    state.profile.name = name;
-    state.profile.age = age;
-    state.profile.height.feet = feet;
-    state.profile.height.inches = inches;
-    state.profile.weightLbs = weight;
-
-  } else if (step === 2) {
-    const target = Number($("#on_targetLoss").value);
-    const tol = Number($("#on_tolerance").value);
-
-    if (!Number.isFinite(target) || target < 0) return alert("Weekly loss goal must be >= 0.");
-    if (!Number.isFinite(tol) || tol < 0) return alert("Tolerance must be >= 0.");
-
-    state.goals.targetLossLbsPerWeek = target;
-    state.goals.toleranceLbs = tol;
-
-  } else if (step === 3) {
-    const style = $("#on_style").value;
-    const days = Number($("#on_days").value);
-
-    if (!style) return alert("Please select a training style.");
-    if (![3, 4, 5].includes(days)) return alert("Please select days per week (3, 4, or 5).");
-
-    state.program.trainingStyle = style;
-    state.program.daysPerWeek = days;
-
-  } else if (step === 4) {
-    state.onboarded = true;
-    state.__onboardingStep = null;
-
-    if (!state.data) state.data = defaultState().data;
-
-    saveState(state);
-    setHash("home");
-    render();
-    return;
-  }
-
-  state.__onboardingStep = step + 1;
-  saveState(state);
-  render();
-}
-
 function renderHome(state) {
   const mountEl = document.getElementById("viewMount");
-  if (!mountEl) {
-    console.error("Missing #viewMount in DOM. Check docs/index.html being served.");
-    return;
-  }
+  if (!mountEl) return;
 
   mountEl.innerHTML = `
     <div class="card">
@@ -435,10 +381,7 @@ function renderHome(state) {
 
 function renderPlaceholder(title, subtitle) {
   const mountEl = document.getElementById("viewMount");
-  if (!mountEl) {
-    console.error("Missing #viewMount in DOM. Check docs/index.html being served.");
-    return;
-  }
+  if (!mountEl) return;
 
   mountEl.innerHTML = `
     <div class="card">
@@ -454,53 +397,161 @@ function renderPlaceholder(title, subtitle) {
 
 function renderResetPage(state) {
   const mountEl = document.getElementById("viewMount");
-  if (!mountEl) {
-    console.error("Missing #viewMount in DOM. Check docs/index.html being served.");
-    return;
-  }
+  if (!mountEl) return;
 
   mountEl.innerHTML = `
     <div class="card">
       <h1>Reset app</h1>
       <div class="muted">This will clear <b>all</b> data stored in this browser for this app.</div>
       <hr class="sep"/>
-      <div class="note">
-        To confirm, click “Clear all data”.
-      </div>
+      <div class="note">To confirm, click “Clear all data”.</div>
       <div style="margin-top:12px">
         <button id="doReset" class="btn danger">Clear all data</button>
       </div>
     </div>
   `;
 
-  $("#doReset").onclick = () => {
-    if (!confirm("Are you sure you want to clear ALL app data on this device?")) return;
-    localStorage.removeItem(STORAGE_KEY);
-    location.reload();
-  };
+  const btn = $("#doReset");
+  if (btn) {
+    btn.onclick = () => {
+      if (!confirm("Are you sure you want to clear ALL app data on this device?")) return;
+      localStorage.removeItem(STORAGE_KEY);
+      location.reload();
+    };
+  }
+}
+
+// ----- onboarding progression (debugged) -----
+function goBack(state, step) {
+  const next = Math.max(1, step - 1);
+  state.__onboardingStep = next;
+  saveState(state);
+  render();
+}
+
+function goNext(state, step) {
+  // Step 1: profile
+  if (step === 1) {
+    const elName = $("#on_name");
+    const elAge = $("#on_age");
+    const elFeet = $("#on_feet");
+    const elInches = $("#on_inches");
+    const elWeight = $("#on_weight");
+
+    if (!elName || !elAge || !elFeet || !elInches || !elWeight) {
+      return alert("Profile fields not found. Please reload and try again.");
+    }
+
+    const name = elName.value.trim();
+    const age = Number(elAge.value);
+    const feet = Number(elFeet.value);
+    const inches = Number(elInches.value);
+    const weight = Number(elWeight.value);
+
+    if (!name) return alert("Please enter your name.");
+    if (!Number.isFinite(age) || age < 1) return alert("Please enter a valid age.");
+    if (!Number.isFinite(feet) || feet < 0) return alert("Please enter valid height (feet).");
+    if (!Number.isFinite(inches) || inches < 0 || inches > 11) return alert("Please enter valid height (inches 0-11).");
+    if (!Number.isFinite(weight) || weight <= 0) return alert("Please enter a valid body weight in lbs.");
+
+    state.profile.name = name;
+    state.profile.age = age;
+    state.profile.height.feet = feet;
+    state.profile.height.inches = inches;
+    state.profile.weightLbs = weight;
+
+    state.__onboardingStep = 2;
+    saveState(state);
+    render();
+    return;
+  }
+
+  // Step 2: goals
+  if (step === 2) {
+    const elTarget = $("#on_targetLoss");
+    const elTol = $("#on_tolerance");
+
+    if (!elTarget || !elTol) {
+      return alert("Goal fields not found. Please go back to Step 2.");
+    }
+
+    const target = Number(elTarget.value);
+    const tol = Number(elTol.value);
+
+    if (!Number.isFinite(target) || target < 0) return alert("Weekly loss goal must be >= 0.");
+    if (!Number.isFinite(tol) || tol < 0) return alert("Tolerance must be >= 0.");
+
+    state.goals.targetLossLbsPerWeek = target;
+    state.goals.toleranceLbs = tol;
+
+    state.__onboardingStep = 3;
+    saveState(state);
+    render();
+    return;
+  }
+
+  // Step 3: program
+  if (step === 3) {
+    const elStyle = $("#on_style");
+    const elDays = $("#on_days");
+
+    if (!elStyle || !elDays) {
+      return alert("Program fields not found. Please go back to Step 3.");
+    }
+
+    const style = elStyle.value;
+    const days = Number(elDays.value);
+
+    if (!style) return alert("Please select a training style.");
+    if (![3, 4, 5].includes(days)) return alert("Please select days per week (3, 4, or 5).");
+
+    state.program.trainingStyle = style;
+    state.program.daysPerWeek = days;
+
+    state.__onboardingStep = 4;
+    saveState(state);
+    render();
+    return;
+  }
+
+  // Step 4: finish
+  if (step === 4) {
+    state.onboarded = true;
+    state.__onboardingStep = null;
+
+    if (!state.data) state.data = defaultState().data;
+
+    saveState(state);
+    setHash("home");
+    render();
+    return;
+  }
 }
 
 // ----- main render -----
 function render() {
   const state = loadState();
-
   const view = getViewFromHash();
-  // if not onboarded, force onboarding unless currently on reset
+
+  // Force onboarding if not onboarded
   if (!state.onboarded && view !== "onboarding" && view !== "reset") {
     setHash("onboarding");
+    return;
   }
 
+  renderHeader(state, getViewFromHash());
+
   const current = getViewFromHash();
-  renderHeader(state, current);
 
   if (!state.onboarded && current !== "reset") {
     if (!state.__onboardingStep) state.__onboardingStep = 1;
+    saveState(state);
     renderOnboarding(state);
     return;
   }
 
   if (current === "onboarding") {
-    state.__onboardingStep = 1;
+    state.__onboardingStep = 1; // allow editing from start for MVP
     saveState(state);
     renderOnboarding(state);
     return;
