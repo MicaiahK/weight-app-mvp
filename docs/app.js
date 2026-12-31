@@ -159,7 +159,6 @@ function renderHeader(state, view) {
   });
 }
 
-// ----- views -----
 function renderOnboarding(state) {
   const mountEl = document.getElementById("viewMount");
   if (!mountEl) {
@@ -195,8 +194,17 @@ function renderOnboarding(state) {
   const nextBtn = mountEl.querySelector('button.btn.primary[data-primary]');
   const backBtn = mountEl.querySelector('button[data-secondary]');
 
-  if (nextBtn) nextBtn.onclick = () => goNext(state, safeStep);
-  if (backBtn && !backBtn.disabled) backBtn.onclick = () => goBack(state, safeStep);
+  if (nextBtn) {
+    nextBtn.onclick = () => {
+      if (goNext(state, safeStep)) render();
+    };
+  }
+  if (backBtn && !backBtn.disabled) {
+    backBtn.onclick = () => {
+      goBack(state, safeStep);
+      render();
+    };
+  }
 }
 
 function renderStep1(state) {
@@ -425,18 +433,26 @@ function goBack(state, step) {
   const next = Math.max(1, step - 1);
   state.__onboardingStep = next;
   saveState(state);
-  queueMicrotask(render);
+  return true;
 }
 
 function goNext(state, step) {
   if (step === 1) {
-    const name = $("#on_name")?.value?.trim();
-    const age = Number($("#on_age")?.value);
-    const feet = Number($("#on_feet")?.value);
-    const inches = Number($("#on_inches")?.value);
-    const weight = Number($("#on_weight")?.value);
+    const nameEl = $("#on_name");
+    const ageEl = $("#on_age");
+    const feetEl = $("#on_feet");
+    const inchesEl = $("#on_inches");
+    const weightEl = $("#on_weight");
 
+    const name = nameEl?.value?.trim() ?? "";
+    const age = Number(ageEl?.value);
+    const feet = Number(feetEl?.value);
+    const inches = Number(inchesEl?.value);
+    const weight = Number(weightEl?.value);
+
+    // Key change: if nameEl exists but value read is empty, we know something is off.
     if (!name) return alert("Please enter your name.");
+
     if (!Number.isFinite(age) || age < 1) return alert("Please enter a valid age.");
     if (!Number.isFinite(feet) || feet < 0) return alert("Please enter valid height (feet).");
     if (!Number.isFinite(inches) || inches < 0 || inches > 11) return alert("Please enter valid height (inches 0-11).");
@@ -450,8 +466,7 @@ function goNext(state, step) {
 
     state.__onboardingStep = 2;
     saveState(state);
-    queueMicrotask(render);
-    return;
+    return true;
   }
 
   if (step === 2) {
@@ -466,8 +481,7 @@ function goNext(state, step) {
 
     state.__onboardingStep = 3;
     saveState(state);
-    queueMicrotask(render);
-    return;
+    return true;
   }
 
   if (step === 3) {
@@ -482,8 +496,7 @@ function goNext(state, step) {
 
     state.__onboardingStep = 4;
     saveState(state);
-    queueMicrotask(render);
-    return;
+    return true;
   }
 
   if (step === 4) {
@@ -494,9 +507,10 @@ function goNext(state, step) {
 
     saveState(state);
     setHash("home");
-    queueMicrotask(render);
-    return;
+    return true;
   }
+
+  return false;
 }
 
 // ----- main render -----
